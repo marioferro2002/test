@@ -1,33 +1,3 @@
-<#
-.SYNOPSIS
-  PowerShell adaptation of WinPEAS.exe / WinPeas.bat
-.DESCRIPTION
-  For the legal enumeration of windows based computers that you either own or are approved to run this script on
-.EXAMPLE
-  # Default - normal operation with username/password audit in drives/registry
-  .\winPeas.ps1
-
-  # Include Excel files in search: .xls, .xlsx, .xlsm
-  .\winPeas.ps1 -Excel
-
-  # Full audit - normal operation with APIs / Keys / Tokens
-  ## This will produce false positives ## 
-  .\winPeas.ps1 -FullCheck 
-
-  # Add Time stamps to each command
-  .\winPeas.ps1 -TimeStamp
-
-.NOTES
-  Version:                    1.3
-  PEASS-ng Original Author:   PEASS-ng
-  winPEAS.ps1 Author:         @RandolphConley
-  Creation Date:              10/4/2022
-  Website:                    https://github.com/peass-ng/PEASS-ng
-
-  TESTED: PoSh 5,7
-  UNTESTED: PoSh 3,4
-  NOT FULLY COMPATIBLE: PoSh 2 or lower
-#>
 
 ######################## FUNCTIONS ########################
 
@@ -114,39 +84,12 @@ function Start-ACLCheck {
   }
 }
 
-function UnquotedServicePathCheck {
-  Write-Host "Fetching the list of services, this may take a while..."
-  $services = Get-WmiObject -Class Win32_Service | 
-    Where-Object { $_.PathName -inotmatch "`"" -and $_.PathName -inotmatch ":\\Windows\\" -and ($_.StartMode -eq "Auto" -or $_.StartMode -eq "Manual") -and ($_.State -eq "Running" -or $_.State -eq "Stopped") }
-  if ($($services | Measure-Object).Count -lt 1) {
-    Write-Host "No unquoted service paths were found"
-  }
-  else {
-    $services | ForEach-Object {
-      Write-Host "Unquoted Service Path found!" -ForegroundColor red
-      Write-Host Name: $_.Name
-      Write-Host PathName: $_.PathName
-      Write-Host StartName: $_.StartName 
-      Write-Host StartMode: $_.StartMode
-      Write-Host Running: $_.State
-    } 
-  }
-}
+
 
 function TimeElapsed { 
   Write-Host "Time Running: $($stopwatch.Elapsed.Minutes):$($stopwatch.Elapsed.Seconds)" 
 }
 
-function Get-ClipBoardText {
-  Add-Type -AssemblyName PresentationCore
-  $text = [Windows.Clipboard]::GetText()
-  if ($text) {
-    Write-Host ""
-    if ($TimeStamp) { TimeElapsed }
-    Write-Host -ForegroundColor Blue "=========|| ClipBoard text found:"
-    Write-Host $text
-  }
-}
 
 function Search-Excel {
   [cmdletbinding()]
@@ -176,11 +119,9 @@ function Search-Excel {
   }
   $Workbook = $Excel.Workbooks.Open($Source)
   ForEach ($Worksheet in @($Workbook.Sheets)) {
-      # Find Method https://msdn.microsoft.com/en-us/vba/excel-vba/articles/range-find-method-excel
       $Found = $WorkSheet.Cells.Find($SearchText)
       If ($Found) {
         try{  
-          # Address Method https://msdn.microsoft.com/en-us/vba/excel-vba/articles/range-address-property-excel
           Write-Host "Pattern: '$SearchText' found in $source" -ForegroundColor Blue
           $BeginAddress = $Found.Address(0,0,1,1)
           #Initial Found Cell
@@ -229,37 +170,7 @@ function Search-Excel {
 
 #Get-CIMInstace/Get-WMIObject 'Win32_Product' calls kick off silent repairs on some programs causing potential issues after/while running this & doesn't always return a complete list.
 #Allegedly 'Win32reg_AddRemovePrograms' works fine now but this method ensures safety of target systems.
-function Get-InstalledApplications {
-[cmdletbinding()]
-param(
-  [Parameter(DontShow)]
-  $keys = @('','\Wow6432Node')
-)
-  foreach($key in $keys) {
-      try {
-        $apps = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine',$env:COMPUTERNAME).OpenSubKey("SOFTWARE$key\Microsoft\Windows\CurrentVersion\Uninstall").GetSubKeyNames()
-      }
-      catch { 
-        Continue 
-      }
-    foreach($app in $apps) {
-        $program = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine',$env:COMPUTERNAME).OpenSubKey("SOFTWARE$key\Microsoft\Windows\CurrentVersion\Uninstall\$app")
-        $name = $program.GetValue('DisplayName')
-      if($name) {
-        New-Object -TypeName PSObject -Property ([Ordered]@{       
-              Computername = $env:COMPUTERNAME
-              Software = $name 
-              Version = $program.GetValue("DisplayVersion")
-              Publisher = $program.GetValue("Publisher")
-              InstallDate = $program.GetValue("InstallDate")
-              UninstallString = $program.GetValue("UninstallString")
-              Architecture = $(if($key -eq '\wow6432node') {'x86'}else{'x64'})
-              Path = $program.Name
-        })
-      }
-    }
-  }
-}
+
 
 function Write-Color([String[]]$Text, [ConsoleColor[]]$Color) {
   for ($i = 0; $i -lt $Text.Length; $i++) {
@@ -267,39 +178,11 @@ function Write-Color([String[]]$Text, [ConsoleColor[]]$Color) {
   }
   Write-Host
 }
-
-
-#Write-Color "    ((,.,/((((((((((((((((((((/,  */" -Color Green
-Write-Color ",/*,..*(((((((((((((((((((((((((((((((((," -Color Green
-Write-Color ",*/((((((((((((((((((/,  .*//((//**, .*((((((*" -Color Green
-Write-Color "((((((((((((((((", "* *****,,,", "\########## .(* ,((((((" -Color Green, Blue, Green
-Write-Color "(((((((((((", "/*******************", "####### .(. ((((((" -Color Green, Blue, Green
-Write-Color "(((((((", "/******************", "/@@@@@/", "***", "\#######\((((((" -Color Green, Blue, White, Blue, Green
-Write-Color ",,..", "**********************", "/@@@@@@@@@/", "***", ",#####.\/(((((" -Color Green, Blue, White, Blue, Green
-Write-Color ", ,", "**********************", "/@@@@@+@@@/", "*********", "##((/ /((((" -Color Green, Blue, White, Blue, Green
-Write-Color "..(((##########", "*********", "/#@@@@@@@@@/", "*************", ",,..((((" -Color Green, Blue, White, Blue, Green
-Write-Color ".(((################(/", "******", "/@@@@@/", "****************", ".. /((" -Color Green, Blue, White, Blue, Green
-Write-Color ".((########################(/", "************************", "..*(" -Color Green, Blue, Green
-Write-Color ".((#############################(/", "********************", ".,(" -Color Green, Blue, Green
-Write-Color ".((##################################(/", "***************", "..(" -Color Green, Blue, Green
-Write-Color ".((######################################(/", "***********", "..(" -Color Green, Blue, Green
-Write-Color ".((######", "(,.***.,(", "###################", "(..***", "(/*********", "..(" -Color Green, Green, Green, Green, Blue, Green
-Write-Color ".((######*", "(####((", "###################", "((######", "/(********", "..(" -Color Green, Green, Green, Green, Blue, Green
-Write-Color ".((##################", "(/**********(", "################(**...(" -Color Green, Green, Green
-Write-Color ".(((####################", "/*******(", "###################.((((" -Color Green, Green, Green
-Write-Color ".(((((############################################/  /((" -Color Green
-Write-Color "..(((((#########################################(..(((((." -Color Green
-Write-Color "....(((((#####################################( .((((((." -Color Green
-Write-Color "......(((((#################################( .(((((((." -Color Green
-Write-Color "(((((((((. ,(############################(../(((((((((." -Color Green
-Write-Color "  (((((((((/,  ,####################(/..((((((((((." -Color Green
-Write-Color "        (((((((((/,.  ,*//////*,. ./(((((((((((." -Color Green
-Write-Color "           (((((((((((((((((((((((((((/" -Color Green
-Write-Color "          by PEASS-ng & RandolphConley" -Color Green
+######################## HEADER ########################
+Write-Color "          by winpas by me" -Color Green
 
 ######################## VARIABLES ########################
 
-# Manually added Regex search strings from https://github.com/peass-ng/PEASS-ng/blob/master/build_lists/sensitive_files.yaml
 
 # Set these values to true to add them to the regex search by default
 $password = $true
@@ -436,7 +319,6 @@ if ($FullCheck) {
   $regexSearch.add("Mapbox API Key", "(pk\.[a-z0-9]{60}\.[a-z0-9]{22})")
   $regexSearch.add("Mattermost Access Token", "([a-z0-9]{26})")
   $regexSearch.add("MessageBird API Key & API client ID", "(messagebird[a-z0-9_ \.,\-]{0,25})(=|>|:=|\|\|:|<=|=>|:).{0,5}['""]([a-z0-9]{25}|[a-h0-9]{8}-[a-h0-9]{4}-[a-h0-9]{4}-[a-h0-9]{4}-[a-h0-9]{12})['""]")
-  $regexSearch.add("Microsoft Teams Webhook", "https:\/\/[a-z0-9]+\.webhook\.office\.com\/webhookb2\/[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}@[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}\/IncomingWebhook\/[a-z0-9]{32}\/[a-z0-9]{8}-([a-z0-9]{4}-){3}[a-z0-9]{12}")
   $regexSearch.add("MojoAuth API Key", "[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
   $regexSearch.add("Netlify Access Token", "([a-z0-9=_\-]{40,46})")
   $regexSearch.add("New Relic User API Key, User API ID & Ingest Browser API Key", "(NRAK-[A-Z0-9]{27})|((newrelic[a-z0-9_ \.,\-]{0,25})(=|>|:=|\|\|:|<=|=>|:).{0,5}['""]([A-Z0-9]{64})['""])|(NRJS-[a-f0-9]{19})")
@@ -474,7 +356,6 @@ if ($FullCheck) {
   $regexSearch.add("Sidekiq Secret", "([a-f0-9]{8}:[a-f0-9]{8})")
   $regexSearch.add("Sidekiq Sensitive URL", "([a-f0-9]{8}:[a-f0-9]{8})@(?:gems.contribsys.com|enterprise.contribsys.com)")
   $regexSearch.add("Slack Token", "xox[baprs]-([0-9a-zA-Z]{10,48})?")
-  $regexSearch.add("Slack Webhook", "https://hooks.slack.com/services/T[a-zA-Z0-9_]{10}/B[a-zA-Z0-9_]{10}/[a-zA-Z0-9_]{24}")
   $regexSearch.add("Smarksheel API Key", "(smartsheet[a-z0-9_ \.,\-]{0,25})(=|>|:=|\|\|:|<=|=>|:).{0,5}['""]([a-z0-9]{26})['""]")
   $regexSearch.add("Square Access Token", "sqOatp-[0-9A-Za-z_\-]{22}")
   $regexSearch.add("Square API Key", "EAAAE[a-zA-Z0-9_-]{59}")
@@ -556,7 +437,6 @@ Write-Host -ForegroundColor yellow "Indicates links"
 Write-Host -ForegroundColor Blue   "Indicates title"
 
 
-Write-Host "You can find a Windows local PE Checklist here: https://book.hacktricks.wiki/en/windows-hardening/checklist-windows-privilege-escalation.html" -ForegroundColor Yellow
 #write-host  "Creating Dynamic lists, this could take a while, please wait..."
 #write-host  "Loading sensitive_files yaml definitions file..."
 #write-host  "Loading regexes yaml definitions file..."
@@ -577,8 +457,6 @@ systeminfo.exe
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| WINDOWS HOTFIXES"
-Write-Host "=| Check if windows is vulnerable with Watson https://github.com/rasta-mouse/Watson" -ForegroundColor Yellow
-Write-Host "Possible exploits (https://github.com/codingo/OSCP-2/blob/master/Windows/WinPrivCheck.bat)" -ForegroundColor Yellow
 $Hotfix = Get-HotFix | Sort-Object -Descending -Property InstalledOn -ErrorAction SilentlyContinue | Select-Object HotfixID, Description, InstalledBy, InstalledOn
 $Hotfix | Format-Table -AutoSize
 
@@ -590,8 +468,6 @@ Write-Host -ForegroundColor Blue "=========|| ALL UPDATES INSTALLED"
 
 
 # 0, and 5 are not used for history
-# See https://msdn.microsoft.com/en-us/library/windows/desktop/aa387095(v=vs.85).aspx
-# Source: https://stackoverflow.com/questions/41626129/how-do-i-get-the-update-history-from-windows-update-in-powershell?utm_medium=organic&utm_source=google_rich_qa&utm_campaign=google_rich_qa
 
 $session = (New-Object -ComObject 'Microsoft.Update.Session')
 # Query the latest 50 updates starting with the first record
@@ -619,7 +495,6 @@ $FinalHotfixList = @()
 $hotfixreturnNum | ForEach-Object {
   $HotFixItem = $history[$_]
   $Result = $HotFixItem.ResultCode
-  # https://learn.microsoft.com/en-us/windows/win32/api/wuapi/ne-wuapi-operationresultcode?redirectedfrom=MSDN
   switch ($Result) {
     1 {
       $Result = "Missing/Superseded"
@@ -676,7 +551,7 @@ foreach ($drive in $systemDrives) {
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Antivirus Detection (attemping to read exclusions as well)"
-WMIC /Node:localhost /Namespace:\\root\SecurityCenter2 Path AntiVirusProduct Get displayName
+# WMIC /Node:localhost /Namespace:\\root\SecurityCenter2 Path AntiVirusProduct Get displayName
 Get-ChildItem 'registry::HKLM\SOFTWARE\Microsoft\Windows Defender\Exclusions' -ErrorAction SilentlyContinue
 
 
@@ -769,6 +644,71 @@ if (Test-Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon") {
   Write-Host "Or, using mimikatz lsadump::cache"
 }
 
+
+
+function Start-ACLCheck {
+  param(
+    $Target, $ServiceName)
+  # Gather ACL of object
+  if ($null -ne $target) {
+    try {
+      $ACLObject = Get-Acl $target -ErrorAction SilentlyContinue
+    }
+    catch { $null }
+    
+    # If Found, Evaluate Permissions
+    if ($ACLObject) { 
+      $Identity = @()
+      $Identity += "$env:COMPUTERNAME\$env:USERNAME"
+      if ($ACLObject.Owner -like $Identity ) { Write-Host "$Identity has ownership of $Target" -ForegroundColor Red }
+      # This should now work for any language. Command runs whoami group, removes the first two line of output, converts from csv to object, but adds "group name" to the first column.
+      whoami.exe /groups /fo csv | select-object -skip 2 | ConvertFrom-Csv -Header 'group name' | Select-Object -ExpandProperty 'group name' | ForEach-Object { $Identity += $_ }
+      $IdentityFound = $false
+      foreach ($i in $Identity) {
+        $permission = $ACLObject.Access | Where-Object { $_.IdentityReference -like $i }
+        $UserPermission = ""
+        switch -WildCard ($Permission.FileSystemRights) {
+          "FullControl" { 
+            $userPermission = "FullControl"
+            $IdentityFound = $true 
+          }
+          "Write*" { 
+            $userPermission = "Write"
+            $IdentityFound = $true 
+          }
+          "Modify" { 
+            $userPermission = "Modify"
+            $IdentityFound = $true 
+          }
+        }
+        Switch ($permission.RegistryRights) {
+          "FullControl" { 
+            $userPermission = "FullControl"
+            $IdentityFound = $true 
+          }
+        }
+        if ($UserPermission) {
+          if ($ServiceName) { Write-Host "$ServiceName found with permissions issue:" -ForegroundColor Red }
+          Write-Host -ForegroundColor red "Identity $($permission.IdentityReference) has '$userPermission' perms for $Target"
+        }
+      }    
+      # Identity Found Check - If False, loop through and stop at root of drive
+      if ($IdentityFound -eq $false) {
+        if ($Target.Length -gt 3) {
+          $Target = Split-Path $Target
+          Start-ACLCheck $Target -ServiceName $ServiceName
+        }
+      }
+    }
+    else {
+      # If not found, split path one level and Check again
+      $Target = Split-Path $Target
+      Start-ACLCheck $Target $ServiceName
+    }
+  }
+}
+
+
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Additonal Winlogon Credentials Check"
@@ -835,7 +775,6 @@ Write-Host -ForegroundColor Blue "=========|| SSH Key Checks"
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| If found:"
-Write-Host "https://blog.ropnop.com/extracting-ssh-private-keys-from-windows-10-ssh-agent/" -ForegroundColor Yellow
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Checking Putty SSH KNOWN HOSTS"
@@ -846,9 +785,8 @@ else { Write-Host "No putty ssh keys found" }
 
 
 Write-Host ""
-if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Checking for OpenSSH Keys"
-if (Test-Path HKCU:\Software\OpenSSH\Agent\Keys) { Write-Host "OpenSSH keys found. Try this for decryption: https://github.com/ropnop/windows_sshagent_extract" -ForegroundColor Yellow }
+if ($TimeStamp) { TimeElapsed }
 else { Write-Host "No OpenSSH Keys found." }
 
 
@@ -875,7 +813,6 @@ if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| UAC Settings"
 if ((Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA -eq 1) {
   Write-Host "EnableLUA is equal to 1. Part or all of the UAC components are on."
-  Write-Host "https://book.hacktricks.wiki/en/windows-hardening/authentication-credentials-uac-and-efs/uac-user-account-control.html#very-basic-uac-bypass-full-file-system-access" -ForegroundColor Yellow
 }
 else { Write-Host "EnableLUA value not equal to 1" }
 
@@ -917,13 +854,11 @@ Write-Host "Checking Windows Installer Registry (will populate if the key exists
 if ((Get-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer -ErrorAction SilentlyContinue).AlwaysInstallElevated -eq 1) {
   Write-Host "HKLM:\SOFTWARE\Policies\Microsoft\Windows\Installer).AlwaysInstallElevated = 1" -ForegroundColor red
   Write-Host "Try msfvenom msi package to escalate" -ForegroundColor red
-  Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#metasploit-payloads" -ForegroundColor Yellow
 }
  
 if ((Get-ItemProperty HKCU:\SOFTWARE\Policies\Microsoft\Windows\Installer -ErrorAction SilentlyContinue).AlwaysInstallElevated -eq 1) { 
   Write-Host "HKCU:\SOFTWARE\Policies\Microsoft\Windows\Installer).AlwaysInstallElevated = 1" -ForegroundColor red
   Write-Host "Try msfvenom msi package to escalate" -ForegroundColor red
-  Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#metasploit-payloads" -ForegroundColor Yellow
 }
 
 
@@ -995,7 +930,6 @@ if ( Test-Path HKLM:\Wow6432Node\Software\Policies\Microsoft\Windows\PowerShell\
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| WSUS check for http and UseWAServer = 1, if true, might be vulnerable to exploit"
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#wsus" -ForegroundColor Yellow
 if (Test-Path HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate) {
   Get-Item HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate
 }
@@ -1059,8 +993,24 @@ Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Checking for Unquoted Service Paths"
 # All credit to Ivan-Sincek
-# https://github.com/ivan-sincek/unquoted-service-paths/blob/master/src/unquoted_service_paths_mini.ps1
-
+function UnquotedServicePathCheck {
+  Write-Host "Fetching the list of services, this may take a while..."
+  $services = Get-WmiObject -Class Win32_Service | 
+    Where-Object { $_.PathName -inotmatch "`"" -and $_.PathName -inotmatch ":\\Windows\\" -and ($_.StartMode -eq "Auto" -or $_.StartMode -eq "Manual") -and ($_.State -eq "Running" -or $_.State -eq "Stopped") }
+  if ($($services | Measure-Object).Count -lt 1) {
+    Write-Host "No unquoted service paths were found"
+  }
+  else {
+    $services | ForEach-Object {
+      Write-Host "Unquoted Service Path found!" -ForegroundColor red
+      Write-Host Name: $_.Name
+      Write-Host PathName: $_.PathName
+      Write-Host StartName: $_.StartName 
+      Write-Host StartMode: $_.StartMode
+      Write-Host Running: $_.State
+    } 
+  }
+}
 UnquotedServicePathCheck
 
 
@@ -1123,7 +1073,6 @@ Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| STARTUP APPLICATIONS Vulnerable Check"
 "Check if you can modify any binary that is going to be executed by admin or if you can impersonate a not found binary"
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#run-at-startup" -ForegroundColor Yellow
 
 @("C:\Documents and Settings\All Users\Start Menu\Programs\Startup",
   "C:\Documents and Settings\$env:Username\Start Menu\Programs\Startup", 
@@ -1169,6 +1118,38 @@ if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| INSTALLED APPLICATIONS"
 Write-Host "Generating list of installed applications"
 
+function Get-InstalledApplications {
+[cmdletbinding()]
+param(
+  [Parameter(DontShow)]
+  $keys = @('','\Wow6432Node')
+)
+  foreach($key in $keys) {
+      try {
+        $apps = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine',$env:COMPUTERNAME).OpenSubKey("SOFTWARE$key\Microsoft\Windows\CurrentVersion\Uninstall").GetSubKeyNames()
+      }
+      catch { 
+        Continue 
+      }
+    foreach($app in $apps) {
+        $program = [Microsoft.Win32.RegistryKey]::OpenRemoteBaseKey('LocalMachine',$env:COMPUTERNAME).OpenSubKey("SOFTWARE$key\Microsoft\Windows\CurrentVersion\Uninstall\$app")
+        $name = $program.GetValue('DisplayName')
+      if($name) {
+        New-Object -TypeName PSObject -Property ([Ordered]@{       
+              Computername = $env:COMPUTERNAME
+              Software = $name 
+              Version = $program.GetValue("DisplayVersion")
+              Publisher = $program.GetValue("Publisher")
+              InstallDate = $program.GetValue("InstallDate")
+              UninstallString = $program.GetValue("UninstallString")
+              Architecture = $(if($key -eq '\wow6432node') {'x86'}else{'x64'})
+              Path = $program.Name
+        })
+      }
+    }
+  }
+}
+
 #Get applications via Regsitry
 Get-InstalledApplications
 
@@ -1188,6 +1169,7 @@ $result = Get-WmiObject -Namespace "root\ccm\clientSDK" -Class CCM_Application -
 if ($result) { $result }
 elseif (Test-Path 'C:\Windows\CCM\SCClient.exe') { Write-Host "SCCM Client found at C:\Windows\CCM\SCClient.exe" -ForegroundColor Cyan }
 else { Write-Host "Not Installed." }
+
 
 
 ######################## NETWORK INFORMATION ########################
@@ -1287,6 +1269,67 @@ Get-SmbShare | Get-SmbShareAccess | ForEach-Object {
   }
 }
 
+function Start-ACLCheck {
+  param(
+    $Target, $ServiceName)
+  # Gather ACL of object
+  if ($null -ne $target) {
+    try {
+      $ACLObject = Get-Acl $target -ErrorAction SilentlyContinue
+    }
+    catch { $null }
+    
+    # If Found, Evaluate Permissions
+    if ($ACLObject) { 
+      $Identity = @()
+      $Identity += "$env:COMPUTERNAME\$env:USERNAME"
+      if ($ACLObject.Owner -like $Identity ) { Write-Host "$Identity has ownership of $Target" -ForegroundColor Red }
+      # This should now work for any language. Command runs whoami group, removes the first two line of output, converts from csv to object, but adds "group name" to the first column.
+      whoami.exe /groups /fo csv | select-object -skip 2 | ConvertFrom-Csv -Header 'group name' | Select-Object -ExpandProperty 'group name' | ForEach-Object { $Identity += $_ }
+      $IdentityFound = $false
+      foreach ($i in $Identity) {
+        $permission = $ACLObject.Access | Where-Object { $_.IdentityReference -like $i }
+        $UserPermission = ""
+        switch -WildCard ($Permission.FileSystemRights) {
+          "FullControl" { 
+            $userPermission = "FullControl"
+            $IdentityFound = $true 
+          }
+          "Write*" { 
+            $userPermission = "Write"
+            $IdentityFound = $true 
+          }
+          "Modify" { 
+            $userPermission = "Modify"
+            $IdentityFound = $true 
+          }
+        }
+        Switch ($permission.RegistryRights) {
+          "FullControl" { 
+            $userPermission = "FullControl"
+            $IdentityFound = $true 
+          }
+        }
+        if ($UserPermission) {
+          if ($ServiceName) { Write-Host "$ServiceName found with permissions issue:" -ForegroundColor Red }
+          Write-Host -ForegroundColor red "Identity $($permission.IdentityReference) has '$userPermission' perms for $Target"
+        }
+      }    
+      # Identity Found Check - If False, loop through and stop at root of drive
+      if ($IdentityFound -eq $false) {
+        if ($Target.Length -gt 3) {
+          $Target = Split-Path $Target
+          Start-ACLCheck $Target -ServiceName $ServiceName
+        }
+      }
+    }
+    else {
+      # If not found, split path one level and Check again
+      $Target = Split-Path $Target
+      Start-ACLCheck $Target $ServiceName
+    }
+  }
+}
 
 ######################## USER INFO ########################
 Write-Host ""
@@ -1322,9 +1365,7 @@ if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| WHOAMI INFO"
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
-Write-Host -ForegroundColor Blue "=========|| Check Token access here: https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/privilege-escalation-abusing-tokens.html#abusing-tokens" -ForegroundColor yellow
 Write-Host -ForegroundColor Blue "=========|| Check if you are inside the Administrators group or if you have enabled any token that can be use to escalate privileges like SeImpersonatePrivilege, SeAssignPrimaryPrivilege, SeTcbPrivilege, SeBackupPrivilege, SeRestorePrivilege, SeCreateTokenPrivilege, SeLoadDriverPrivilege, SeTakeOwnershipPrivilege, SeDebbugPrivilege"
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#users--groups" -ForegroundColor Yellow
 Start-Process whoami.exe -ArgumentList "/all" -Wait -NoNewWindow
 
 
@@ -1349,7 +1390,6 @@ Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| APPcmd Check"
 if (Test-Path ("$Env:SystemRoot\System32\inetsrv\appcmd.exe")) {
-  Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#appcmdexe" -ForegroundColor Yellow
   Write-Host "$Env:SystemRoot\System32\inetsrv\appcmd.exe exists!" -ForegroundColor Red
 }
 
@@ -1400,7 +1440,6 @@ if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| ENVIRONMENT VARIABLES "
 Write-Host "Maybe you can take advantage of modifying/creating a binary in some of the following locations"
 Write-Host "PATH variable entries permissions - place binary or DLL to execute instead of legitimate"
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#dll-hijacking" -ForegroundColor Yellow
 
 Get-ChildItem env: | Format-Table -Wrap
 
@@ -1414,11 +1453,9 @@ if (Test-Path "C:\Users\$env:USERNAME\AppData\Local\Packages\Microsoft.Microsoft
 }
 
 # Check for Cached Credentials
-# https://community.idera.com/database-tools/powershell/powertips/b/tips/posts/getting-cached-credentials
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Cached Credentials Check"
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#windows-vault" -ForegroundColor Yellow 
 cmdkey.exe /list
 
 
@@ -1426,7 +1463,6 @@ Write-Host ""
 if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Checking for DPAPI RPC Master Keys"
 Write-Host "Use the Mimikatz 'dpapi::masterkey' module with appropriate arguments (/rpc) to decrypt"
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#dpapi" -ForegroundColor Yellow
 
 $appdataRoaming = "C:\Users\$env:USERNAME\AppData\Roaming\Microsoft\"
 $appdataLocal = "C:\Users\$env:USERNAME\AppData\Local\Microsoft\"
@@ -1449,7 +1485,6 @@ if ($TimeStamp) { TimeElapsed }
 Write-Host -ForegroundColor Blue "=========|| Checking for DPAPI Cred Master Keys"
 Write-Host "Use the Mimikatz 'dpapi::cred' module with appropriate /masterkey to decrypt" 
 Write-Host "You can also extract many DPAPI masterkeys from memory with the Mimikatz 'sekurlsa::dpapi' module" 
-Write-Host "https://book.hacktricks.wiki/en/windows-hardening/windows-local-privilege-escalation/index.html#dpapi" -ForegroundColor Yellow
 
 if ( Test-Path "$appdataRoaming\Credentials\") {
   Get-ChildItem -Path "$appdataRoaming\Credentials\" -Force
@@ -1477,8 +1512,19 @@ Write-Host -ForegroundColor Blue "=========|| Kerberos tickets (does require adm
 try { klist } catch { Write-Host "No active sessions" }
 
 
+function Get-ClipBoardText {
+  Add-Type -AssemblyName PresentationCore
+  $text = [Windows.Clipboard]::GetText()
+  if ($text) {
+    Write-Host ""
+    if ($TimeStamp) { TimeElapsed }
+    Write-Host -ForegroundColor Blue "=========|| ClipBoard text found:"
+    Write-Host $text
+  }
+}
 Write-Host ""
 if ($TimeStamp) { TimeElapsed }
+
 Write-Host -ForegroundColor Blue "=========|| Printing ClipBoard (if any)"
 Get-ClipBoardText
 
@@ -1547,7 +1593,6 @@ Write-Host -ForegroundColor Blue "=========||  Password Check in Files/Folders"
 # Looking through the entire computer for passwords
 # Also looks for MCaffee site list while looping through the drives.
 if ($TimeStamp) { TimeElapsed }
-Write-Host -ForegroundColor Blue "=========|| Password Check. Starting at root of each drive. This will take some time. Like, grab a coffee or tea kinda time."
 Write-Host -ForegroundColor Blue "=========|| Looking through each drive, searching for $fileExtensions"
 # Check if the Excel com object is installed, if so, look through files, if not, just notate if a file has "user" or "password in name"
 try { 
@@ -1587,7 +1632,6 @@ $Drives.Root | ForEach-Object {
       }
       if ($path.FullName | Select-String "(?i).*SiteList\.xml") {
         Write-Host "Possible MCaffee Site List Found: $($_.FullName)"
-        Write-Host "Just going to leave this here: https://github.com/funoverip/mcafee-sitelist-pwd-decryption" -ForegroundColor Yellow
       }
       $regexSearch.keys | ForEach-Object {
         $passwordFound = Get-Content $path.FullName -ErrorAction SilentlyContinue -Force | Select-String $regexSearch[$_] -Context 1, 1
@@ -1600,36 +1644,4 @@ $Drives.Root | ForEach-Object {
       }
     }  
   }
-}
-
-######################## Registry Password Check ########################
-
-Write-Host -ForegroundColor Blue "=========|| Registry Password Check"
-# Looking through the entire registry for passwords
-Write-Host "This will take some time. Won't you have a pepsi?"
-$regPath = @("registry::\HKEY_CURRENT_USER\", "registry::\HKEY_LOCAL_MACHINE\")
-# Search for the string in registry values and properties
-foreach ($r in $regPath) {
-(Get-ChildItem -Path $r -Recurse -Force -ErrorAction SilentlyContinue) | ForEach-Object {
-    $property = $_.property
-    $Name = $_.Name
-    $property | ForEach-Object {
-      $Prop = $_
-      $regexSearch.keys | ForEach-Object {
-        $value = $regexSearch[$_]
-        if ($Prop | Where-Object { $_ -like $value }) {
-          Write-Host "Possible Password Found: $Name\$Prop"
-          Write-Host "Key: $_" -ForegroundColor Red
-        }
-        $Prop | ForEach-Object {   
-          $propValue = (Get-ItemProperty "registry::$Name").$_
-          if ($propValue | Where-Object { $_ -like $Value }) {
-            Write-Host "Possible Password Found: $name\$_ $propValue"
-          }
-        }
-      }
-    }
-  }
-  if ($TimeStamp) { TimeElapsed }
-  Write-Host "Finished $r"
 }
